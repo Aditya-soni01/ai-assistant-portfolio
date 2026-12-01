@@ -1,5 +1,5 @@
-import { education, experience, skillCategories } from "@data/data";
-import { RiTimelineView, RiStackLine, RiGraduationCapLine } from "react-icons/ri";
+import { experience, skillCategories } from "@data/data";
+import { RiTimelineView, RiStackLine } from "react-icons/ri";
 
 const Skills = () => {
   return (
@@ -63,21 +63,6 @@ const Skills = () => {
             </article>
           ))}
         </div>
-      </div>
-
-      <div className="glass-card rounded-2xl border border-violet-200/25 bg-white/5 p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <RiGraduationCapLine className="h-5 w-5 text-violet-200" />
-          <h3 className="font-display text-xl font-semibold text-[#f2f6ff]">Education</h3>
-        </div>
-
-        {education.map((item) => (
-          <div key={item.id}>
-            <p className="font-medium text-[#e5edff]">{item.degree}</p>
-            <p className="text-sm text-[#c5d1ef]">{item.institution}</p>
-            <p className="mt-1 font-mono text-xs uppercase tracking-[0.1em] text-violet-100/80">{item.period}</p>
-          </div>
-        ))}
       </div>
     </section>
   );

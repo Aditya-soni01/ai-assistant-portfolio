@@ -1,8 +1,8 @@
 {
-  "name": "dev-portfolio",
+  "name": "ai-assistant-portfolio",
   "private": true,
-  "version": "1.0.0",
-  "description": "A modern, responsive personal portfolio website with dark/light theme, smooth animations, and mobile-friendly navigation.",
+  "version": "1.1.0",
+  "description": "Portfolio of Aditya Soni: full-stack developer (.NET, Python, React) building AI products, with an optional voice-guided tour.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,15 +13,11 @@
     "format": "prettier --write \"src/**/*.{js,jsx,css}\""
   },
   "dependencies": {
-    "framer-motion": "^11.0.0",
+    "@fontsource-variable/fira-code": "^5.3.0",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-icons": "^5.0.1",
-    "react-intersection-observer": "^9.8.1",
-    "react-router-dom": "^6.22.3",
-    "react-scroll": "^1.9.0",
-    "react-type-animation": "^3.2.0",
-    "three": "^0.184.0"
+    "react-icons": "^5.0.1"
   },
   "devDependencies": {
     "@types/react": "^18.3.1",
@@ -46,9 +42,8 @@
     "react",
     "vite",
     "tailwindcss",
-    "framer-motion",
     "personal-website"
   ],
-  "author": "",
+  "author": "Aditya Soni",
   "license": "MIT"
 }

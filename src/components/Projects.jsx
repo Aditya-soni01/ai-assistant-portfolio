@@ -19,10 +19,7 @@ const Projects = () => {
           >
             <div className="mb-4 flex items-center gap-2">
               <span className="rounded-full border border-cyan-200/30 bg-cyan-100/10 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.11em] text-cyan-100">
-                Premium Build
-              </span>
-              <span className="rounded-full border border-violet-200/30 bg-violet-200/10 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.11em] text-violet-100">
-                AI + Backend
+                {project.tag}
               </span>
             </div>
 
@@ -54,15 +51,24 @@ const Projects = () => {
               ))}
             </div>
 
-            <a
-              href={project.caseStudyUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 font-mono text-xs tracking-[0.1em] text-cyan-100 transition-colors group-hover:text-white"
-            >
-              PRODUCT_CASE_STUDY
-              <RiArrowRightLine className="h-4 w-4" />
-            </a>
+            {project.links.length > 0 ? (
+              <div className="flex flex-wrap gap-x-6 gap-y-2">
+                {project.links.map((link) => (
+                  <a
+                    key={link.url}
+                    href={link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 font-mono text-xs tracking-[0.1em] text-cyan-100 transition-colors hover:text-white"
+                  >
+                    {link.label}
+                    <RiArrowRightLine className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <p className="font-mono text-xs tracking-[0.06em] text-[#95a8d5]">{project.note}</p>
+            )}
           </article>
         ))}
       </div>

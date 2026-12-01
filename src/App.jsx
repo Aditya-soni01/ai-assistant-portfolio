@@ -5,6 +5,7 @@ import Skills from "@components/Skills";
 import Contact from "@components/Contact";
 import VoiceAssistant from "@components/voice/VoiceAssistant";
 import { education, personalInfo } from "@data/data";
+import { scrollBehavior } from "@utils/motion";
 
 const NAV_ITEMS = [
   { id: "about", label: "About" },
@@ -24,7 +25,7 @@ const App = () => {
     if (!section) return;
 
     const top = section.getBoundingClientRect().top + window.scrollY - NAV_OFFSET;
-    window.scrollTo({ top, behavior: "smooth" });
+    window.scrollTo({ top, behavior: scrollBehavior() });
   };
 
   const handleNavClick = (event, id) => {
@@ -165,10 +166,21 @@ const App = () => {
                 rel={personalInfo.cta.secondary.external ? "noreferrer" : undefined}
                 className="inline-flex items-center gap-2 rounded-full border border-violet-200/40 px-8 py-3 font-mono text-xs tracking-[0.1em] text-violet-100 transition-colors hover:bg-violet-200/10"
               >
-                <RiDownloadLine className="h-4 w-4" />
+                <RiDownloadLine className="h-4 w-4" aria-hidden="true" />
                 {personalInfo.cta.secondary.label}
               </a>
             </div>
+            <p className="mt-4 text-sm text-[#9fb0d8]">
+              Hiring for .NET?{" "}
+              <a
+                href={personalInfo.resumes.dotnet.href}
+                target="_blank"
+                rel="noreferrer"
+                className="text-violet-100 underline decoration-violet-200/40 underline-offset-4 transition-colors hover:text-white"
+              >
+                Get the {personalInfo.resumes.dotnet.label}
+              </a>
+            </p>
           </div>
         </section>
 
@@ -190,13 +202,16 @@ const App = () => {
                   <span className="text-violet-200">Role:</span> {personalInfo.role}
                 </li>
                 <li>
-                  <span className="text-violet-200">Experience:</span> {personalInfo.yearsOfExperience} years
+                  <span className="text-violet-200">Experience:</span> {personalInfo.yearsOfExperience}+ years in software
                 </li>
                 <li>
-                  <span className="text-violet-200">Current Company:</span> {personalInfo.company}
+                  <span className="text-violet-200">Currently:</span> {personalInfo.currently}
                 </li>
                 <li>
                   <span className="text-violet-200">Location:</span> {personalInfo.location}
+                </li>
+                <li>
+                  <span className="text-violet-200">Availability:</span> {personalInfo.availability}
                 </li>
               </ul>
             </aside>
@@ -239,7 +254,7 @@ const App = () => {
             </a>
           </div>
           <div className="font-display text-[10px] uppercase tracking-[0.25em] text-neutral-500">
-            2026 AI ENGINEER PORTFOLIO
+            © {new Date().getFullYear()} Aditya Soni
           </div>
         </div>
       </footer>
