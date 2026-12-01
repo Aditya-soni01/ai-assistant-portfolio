@@ -20,7 +20,7 @@
 
 .voice-assistant-label {
   margin: 0 0 0.35rem;
-  font-family: "Space Grotesk", sans-serif;
+  font-family: theme("fontFamily.display");
   font-size: 0.72rem;
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -29,7 +29,7 @@
 
 .voice-assistant-title {
   margin: 0 0 1rem;
-  font-family: "Space Grotesk", sans-serif;
+  font-family: theme("fontFamily.display");
   font-size: 1.45rem;
   color: #f4f4f4;
 }
@@ -46,7 +46,7 @@
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.04);
   color: #e5e2e1;
-  font-family: "Inter", sans-serif;
+  font-family: theme("fontFamily.sans");
   font-size: 0.95rem;
   padding: 0.72rem 0.82rem;
 }
@@ -65,7 +65,7 @@
   border: 1px solid transparent;
   border-radius: 999px;
   cursor: pointer;
-  font-family: "Space Grotesk", sans-serif;
+  font-family: theme("fontFamily.display");
   font-size: 0.75rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -128,7 +128,7 @@
 
 .voice-assistant-drag-label {
   margin: 0;
-  font-family: "JetBrains Mono", monospace;
+  font-family: theme("fontFamily.mono");
   font-size: 0.56rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -137,7 +137,7 @@
 
 .voice-assistant-bubble-text {
   margin: 0;
-  font-family: "Space Grotesk", sans-serif;
+  font-family: theme("fontFamily.display");
   font-size: 0.74rem;
   color: #e8f0ff;
 }
@@ -168,7 +168,7 @@
   background: rgba(255, 255, 255, 0.02);
   color: #e5f0ff;
   cursor: pointer;
-  font-family: "Space Grotesk", sans-serif;
+  font-family: theme("fontFamily.display");
   font-size: 0.58rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;

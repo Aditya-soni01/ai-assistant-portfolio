@@ -1,38 +1,43 @@
 import { useEffect, useRef, useState } from "react";
 import "./VoiceAssistant.css";
 import NeonOrb from "./NeonOrb/NeonOrb";
+import { scrollBehavior } from "@utils/motion";
 
 const STORAGE_KEY = "visitorName";
-const SKIP_KEY = "assistantIntroSkipped";
+// Earlier versions kept these in localStorage, so the name survived forever and
+// greeted the next person on a shared computer. They are cleared on load.
+const LEGACY_LOCAL_KEYS = ["visitorName", "assistantIntroSkipped"];
 const SECTION_DELAY = 450;
 const EDGE_MARGIN = 16;
+const KEYBOARD_STEP = 24;
 
-const safeStorage = {
+const SUPPORTS_SPEECH =
+  typeof window !== "undefined" && "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+
+// The visitor's name is remembered for this browser session only.
+const sessionStore = {
   get(key) {
-    if (typeof window === "undefined") return null;
     try {
-      return window.localStorage.getItem(key);
+      return window.sessionStorage.getItem(key);
     } catch {
       return null;
     }
   },
   set(key, value) {
-    if (typeof window === "undefined") return false;
     try {
-      window.localStorage.setItem(key, value);
-      return true;
+      window.sessionStorage.setItem(key, value);
     } catch {
-      return false;
+      // storage may be unavailable (private mode, blocked cookies)
     }
   },
-  remove(key) {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.removeItem(key);
-    } catch {
-      // noop: storage may be unavailable
-    }
-  },
+};
+
+const clearLegacyStorage = () => {
+  try {
+    LEGACY_LOCAL_KEYS.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    // storage may be unavailable
+  }
 };
 
 const TOUR_STEPS = [
@@ -44,60 +49,74 @@ const TOUR_STEPS = [
   { id: "terminal", line: "Finally, the contact section is where you can connect directly." },
 ];
 
+const ARROW_MOVES = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
-const VoiceAssistant = () => {
-  const [savedName, setSavedName] = useState(() => safeStorage.get(STORAGE_KEY) || "");
-  const [name, setName] = useState(() => safeStorage.get(STORAGE_KEY) || "");
-  const [isOpen, setIsOpen] = useState(() => {
-    const existingName = safeStorage.get(STORAGE_KEY);
-    const skippedIntro = safeStorage.get(SKIP_KEY) === "true";
-    return !existingName && !skippedIntro;
-  });
-  const [assistantState, setAssistantState] = useState("thinking");
-  const [isTourRunning, setIsTourRunning] = useState(false);
-  const [isTourFinished, setIsTourFinished] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const [position, setPosition] = useState(null);
-
-  const bubbleRef = useRef(null);
-  const dragMetaRef = useRef({ startX: 0, startY: 0, originX: 0, originY: 0 });
-  const dragPointerIdRef = useRef(null);
-  const tourStoppedRef = useRef(false);
-  const tourTimeoutRef = useRef(null);
-  const dragRafRef = useRef(0);
-  const dragNextRef = useRef({ x: 0, y: 0 });
-
-  const getTimeGreeting = () => {
-    const hour = new Date().getHours();
-    let timeOfDay = "evening";
-    if (hour >= 5 && hour < 12) timeOfDay = "morning";
-    else if (hour >= 12 && hour < 17) timeOfDay = "afternoon";
-    return `Good ${timeOfDay}`;
+const clampToViewport = (element, x, y) => {
+  if (!element) return { x, y };
+  const { width, height } = element.getBoundingClientRect();
+  return {
+    x: clamp(x, EDGE_MARGIN, window.innerWidth - width - EDGE_MARGIN),
+    y: clamp(y, EDGE_MARGIN, window.innerHeight - height - EDGE_MARGIN),
   };
+};
 
-  const getPersonalGreeting = (visitorName) => {
-    if (!visitorName) return "Hi, there";
-    return `${getTimeGreeting()}, ${visitorName}`;
+const snapToNearestEdge = (element, position) => {
+  if (!element) return position;
+  const { width, height } = element.getBoundingClientRect();
+  return {
+    x: position.x + width / 2 < window.innerWidth / 2 ? EDGE_MARGIN : window.innerWidth - width - EDGE_MARGIN,
+    y: clamp(position.y, EDGE_MARGIN, window.innerHeight - height - EDGE_MARGIN),
   };
+};
 
-  const supportsSpeech =
-    typeof window !== "undefined" &&
-    "speechSynthesis" in window &&
-    "SpeechSynthesisUtterance" in window;
+const getTimeGreeting = () => {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 12) return "Good morning";
+  if (hour >= 12 && hour < 17) return "Good afternoon";
+  return "Good evening";
+};
 
-  const buildIntroScript = (visitorName) => `${getTimeGreeting()}, ${visitorName}.
+const getPersonalGreeting = (visitorName) => (visitorName ? `${getTimeGreeting()}, ${visitorName}` : "Hi there");
+
+const buildIntroScript = (visitorName) => `${getTimeGreeting()}, ${visitorName}.
 Thank you for choosing Aditya's AI Assistant.
 
 Let me take you through Aditya's journey - from Civil Engineer, to Software Developer, and now an AI Engineer building intelligent systems.
 
 Let's get started.`;
 
-  const scrollToSection = (id) => {
-    const section = document.getElementById(id);
-    if (!section) return;
-    section.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
+const scrollToSection = (id) => {
+  document.getElementById(id)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+};
+
+const VoiceAssistant = () => {
+  const [savedName, setSavedName] = useState(() => sessionStore.get(STORAGE_KEY) || "");
+  const [name, setName] = useState(() => sessionStore.get(STORAGE_KEY) || "");
+  // The name popup only opens when the visitor asks for the tour.
+  const [isOpen, setIsOpen] = useState(false);
+  const [assistantState, setAssistantState] = useState("idle");
+  const [isTourRunning, setIsTourRunning] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [position, setPosition] = useState(null);
+
+  const bubbleRef = useRef(null);
+  const dragMetaRef = useRef({ startX: 0, startY: 0, originX: 0, originY: 0 });
+  const dragPointerIdRef = useRef(null);
+  const dragRafRef = useRef(0);
+  const dragNextRef = useRef({ x: 0, y: 0 });
+  const tourStoppedRef = useRef(false);
+  const tourTimeoutRef = useRef(null);
+
+  useEffect(() => {
+    clearLegacyStorage();
+  }, []);
 
   const wait = (ms) =>
     new Promise((resolve) => {
@@ -106,7 +125,7 @@ Let's get started.`;
 
   const speakLine = (text) =>
     new Promise((resolve) => {
-      if (!supportsSpeech) {
+      if (!SUPPORTS_SPEECH) {
         resolve();
         return;
       }
@@ -131,36 +150,76 @@ Let's get started.`;
 
   const stopTour = () => {
     tourStoppedRef.current = true;
-    if (tourTimeoutRef.current) {
-      window.clearTimeout(tourTimeoutRef.current);
-    }
-    if (supportsSpeech) {
+    window.clearTimeout(tourTimeoutRef.current);
+    if (SUPPORTS_SPEECH) {
       window.speechSynthesis.cancel();
     }
     setIsTourRunning(false);
     setAssistantState("idle");
   };
 
-  const getClampedPosition = (x, y) => {
-    const bubble = bubbleRef.current;
-    if (!bubble) return { x, y };
+  const runTour = async (visitorName) => {
+    if (!visitorName) return;
+    tourStoppedRef.current = false;
+    setIsTourRunning(true);
 
-    const { width, height } = bubble.getBoundingClientRect();
-    return {
-      x: clamp(x, EDGE_MARGIN, window.innerWidth - width - EDGE_MARGIN),
-      y: clamp(y, EDGE_MARGIN, window.innerHeight - height - EDGE_MARGIN),
-    };
+    if (SUPPORTS_SPEECH) {
+      window.speechSynthesis.cancel();
+    }
+
+    await speakLine(buildIntroScript(visitorName));
+    if (tourStoppedRef.current) return;
+
+    for (const step of TOUR_STEPS) {
+      scrollToSection(step.id);
+      await wait(SECTION_DELAY);
+      if (tourStoppedRef.current) return;
+      await speakLine(step.line);
+      if (tourStoppedRef.current) return;
+    }
+
+    setAssistantState("idle");
+    setIsTourRunning(false);
   };
 
+  const openPopup = () => {
+    stopTour();
+    setName(savedName);
+    setAssistantState("thinking");
+    setIsOpen(true);
+  };
+
+  const closePopup = () => {
+    setAssistantState("idle");
+    setIsOpen(false);
+  };
+
+  const handleStartTour = (event) => {
+    event.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName || isTourRunning) return;
+
+    if (SUPPORTS_SPEECH) {
+      // Prime TTS inside the click gesture to satisfy browser autoplay policies.
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.resume();
+      window.speechSynthesis.getVoices();
+    }
+
+    sessionStore.set(STORAGE_KEY, trimmedName);
+    setSavedName(trimmedName);
+    setIsOpen(false);
+    runTour(trimmedName);
+  };
+
+  // ─── Dragging ──────────────────────────────────────────────────────────────
   const onDragStart = (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const bubble = bubbleRef.current;
     if (!bubble) return;
 
-    const initial = position || (() => {
-      const rect = bubble.getBoundingClientRect();
-      return { x: rect.left, y: rect.top };
-    })();
+    const rect = bubble.getBoundingClientRect();
+    const initial = position || { x: rect.left, y: rect.top };
 
     dragMetaRef.current = {
       startX: event.clientX,
@@ -168,6 +227,7 @@ Let's get started.`;
       originX: initial.x,
       originY: initial.y,
     };
+    dragNextRef.current = initial;
 
     setPosition(initial);
     setIsDragging(true);
@@ -176,36 +236,19 @@ Let's get started.`;
     event.preventDefault();
   };
 
+  // Arrow keys move the widget (Shift for bigger steps).
   const onDragHandleKeyDown = (event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-    }
-  };
+    const move = ARROW_MOVES[event.key];
+    if (!move) return;
+    event.preventDefault();
 
-  const snapToEdge = () => {
-    const bubble = bubbleRef.current;
-    if (!bubble || !position) return;
-
-    const { width, height } = bubble.getBoundingClientRect();
-    const nextY = clamp(position.y, EDGE_MARGIN, window.innerHeight - height - EDGE_MARGIN);
-    const nextX = position.x + width / 2 < window.innerWidth / 2
-      ? EDGE_MARGIN
-      : window.innerWidth - width - EDGE_MARGIN;
-
-    setPosition({ x: nextX, y: nextY });
-  };
-
-  useEffect(() => {
-    if (isOpen || position) return;
     const bubble = bubbleRef.current;
     if (!bubble) return;
-
     const rect = bubble.getBoundingClientRect();
-    setPosition({
-      x: window.innerWidth - rect.width - EDGE_MARGIN,
-      y: window.innerHeight - rect.height - EDGE_MARGIN,
-    });
-  }, [isOpen, position]);
+    const current = position || { x: rect.left, y: rect.top };
+    const step = event.shiftKey ? KEYBOARD_STEP * 4 : KEYBOARD_STEP;
+    setPosition(clampToViewport(bubble, current.x + move[0] * step, current.y + move[1] * step));
+  };
 
   useEffect(() => {
     if (!isDragging) return undefined;
@@ -215,9 +258,11 @@ Let's get started.`;
         return;
       }
       const { startX, startY, originX, originY } = dragMetaRef.current;
-      const rawX = originX + (event.clientX - startX);
-      const rawY = originY + (event.clientY - startY);
-      dragNextRef.current = getClampedPosition(rawX, rawY);
+      dragNextRef.current = clampToViewport(
+        bubbleRef.current,
+        originX + (event.clientX - startX),
+        originY + (event.clientY - startY)
+      );
 
       if (dragRafRef.current) return;
       dragRafRef.current = window.requestAnimationFrame(() => {
@@ -232,7 +277,7 @@ Let's get started.`;
       }
       dragPointerIdRef.current = null;
       setIsDragging(false);
-      snapToEdge();
+      setPosition(snapToNearestEdge(bubbleRef.current, dragNextRef.current));
     };
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
@@ -248,219 +293,146 @@ Let's get started.`;
         dragRafRef.current = 0;
       }
     };
-  }, [isDragging, position]);
+  }, [isDragging]);
 
-  const runTour = async (visitorName) => {
-    if (!visitorName) return;
-    tourStoppedRef.current = false;
-    setIsTourRunning(true);
-    setIsTourFinished(false);
+  // Keep the bubble on screen when the window is resized.
+  useEffect(() => {
+    const onResize = () => {
+      setPosition((prev) => (prev ? clampToViewport(bubbleRef.current, prev.x, prev.y) : prev));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
-    if (supportsSpeech) {
-      window.speechSynthesis.cancel();
-    }
-
-    const greeting = buildIntroScript(visitorName);
-    await speakLine(greeting);
-    if (tourStoppedRef.current) return;
-
-    for (const step of TOUR_STEPS) {
-      scrollToSection(step.id);
-      await wait(SECTION_DELAY);
-      if (tourStoppedRef.current) return;
-      await speakLine(step.line);
-      if (tourStoppedRef.current) return;
-    }
-
-    setAssistantState("idle");
-    setIsTourRunning(false);
-    setIsTourFinished(true);
-  };
-
+  // Briefly show the "thinking" orb when the popup opens.
   useEffect(() => {
     if (!isOpen || assistantState !== "thinking") return undefined;
-    const timer = window.setTimeout(() => {
-      setAssistantState("idle");
-    }, 1100);
-
+    const timer = window.setTimeout(() => setAssistantState("idle"), 1100);
     return () => window.clearTimeout(timer);
   }, [assistantState, isOpen]);
 
+  // Escape closes the popup.
   useEffect(() => {
-    const onResize = () => {
-      if (!position) return;
-      const adjusted = getClampedPosition(position.x, position.y);
-      setPosition(adjusted);
+    if (!isOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      setAssistantState("idle");
+      setIsOpen(false);
     };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen]);
 
-    window.addEventListener("resize", onResize);
-    return () => {
-      window.removeEventListener("resize", onResize);
-      if (tourTimeoutRef.current) {
-        window.clearTimeout(tourTimeoutRef.current);
-      }
-    };
-  }, [position]);
-
+  // Stop any speech and pending tour step when the widget unmounts.
   useEffect(() => {
+    const timeoutRef = tourTimeoutRef;
     return () => {
-      if (supportsSpeech) {
+      window.clearTimeout(timeoutRef.current);
+      if (SUPPORTS_SPEECH) {
         window.speechSynthesis.cancel();
       }
     };
-  }, [supportsSpeech]);
+  }, []);
 
-  const handleStartTour = (event) => {
-    event.preventDefault();
-    const trimmedName = name.trim();
-    if (!trimmedName || isTourRunning) return;
-
-    if (supportsSpeech) {
-      // Prime TTS in the direct click gesture context to satisfy browser autoplay policies.
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.resume();
-      window.speechSynthesis.getVoices();
-    }
-
-    safeStorage.set(STORAGE_KEY, trimmedName);
-    safeStorage.remove(SKIP_KEY);
-    setSavedName(trimmedName);
-    setIsOpen(false);
-    runTour(trimmedName);
-  };
-
+  // Anchored to the bottom-right corner by CSS until the visitor moves it, so
+  // the start position never depends on the window size at load time.
   const floatingStyle = position
     ? {
         left: 0,
         top: 0,
         transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
       }
-    : undefined;
+    : { right: EDGE_MARGIN, bottom: EDGE_MARGIN };
 
-  return (
-    <>
-      {isOpen ? (
-        <div className="voice-assistant-overlay" role="dialog" aria-modal="true" aria-label="Visitor name popup">
-          <div className="voice-assistant-popup">
-            <div className="flex justify-center items-center">
-              <NeonOrb size="large" state={assistantState} />
-            </div>
-            <div className="text-center">
-              <p className="voice-assistant-label">AI Assistant</p>
-              <h2 className="voice-assistant-title">What should I call you?</h2>
-            </div>
-
-            <form onSubmit={handleStartTour} className="voice-assistant-form">
-              <input
-                type="text"
-                className="voice-assistant-input"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Enter your name"
-                autoComplete="name"
-                disabled={isTourRunning}
-              />
-
-              <div className="voice-assistant-actions">
-                <button
-                  type="submit"
-                  className="voice-assistant-btn voice-assistant-btn-primary"
-                  disabled={isTourRunning}
-                >
-                  Start Tour
-                </button>
-                {isTourRunning ? (
-                  <button
-                    type="button"
-                    className="voice-assistant-btn voice-assistant-btn-secondary"
-                    onClick={stopTour}
-                  >
-                    Stop Tour
-                  </button>
-                ) : null}
-                {!isTourRunning && isTourFinished ? (
-                  <button
-                    type="button"
-                    className="voice-assistant-btn voice-assistant-btn-secondary"
-                    onClick={() => runTour(name.trim())}
-                  >
-                    Replay Tour
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="voice-assistant-btn voice-assistant-btn-secondary"
-                  onClick={() => {
-                    stopTour();
-                    safeStorage.set(SKIP_KEY, "true");
-                    setIsOpen(false);
-                  }}
-                >
-                  Skip
-                </button>
-              </div>
-            </form>
+  if (isOpen) {
+    return (
+      <div className="voice-assistant-overlay" role="dialog" aria-modal="true" aria-labelledby="voice-assistant-title">
+        <div className="voice-assistant-popup">
+          <div className="flex items-center justify-center">
+            <NeonOrb size="large" state={assistantState} />
           </div>
-        </div>
-      ) : (
-        <div
-          className={`voice-assistant-bubble-container ${isDragging ? "voice-assistant-bubble-container-dragging" : ""}`}
-          style={floatingStyle}
-          ref={bubbleRef}
-        >
-          <div className="voice-assistant-bubble">
-            <div
-              className="voice-assistant-drag-handle"
-              onPointerDown={onDragStart}
-              onKeyDown={onDragHandleKeyDown}
-              role="button"
-              tabIndex={0}
-              aria-label="Drag assistant widget"
-            >
-              <p className="voice-assistant-bubble-text">{getPersonalGreeting(savedName)}</p>
-              <p className="voice-assistant-drag-label">Drag</p>
-            </div>
+          <div className="text-center">
+            <p className="voice-assistant-label">AI Assistant</p>
+            <h2 id="voice-assistant-title" className="voice-assistant-title">
+              What should I call you?
+            </h2>
+          </div>
 
-            <div className="voice-assistant-bubble-rings voice-assistant-interactive" onPointerDown={onDragStart}>
-              <NeonOrb size="tiny" state={assistantState} />
-            </div>
+          <form onSubmit={handleStartTour} className="voice-assistant-form">
+            <label htmlFor="voice-assistant-name" className="sr-only">
+              Your name
+            </label>
+            <input
+              id="voice-assistant-name"
+              type="text"
+              className="voice-assistant-input"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Enter your name"
+              autoComplete="given-name"
+              autoFocus
+            />
 
-            <div className="voice-assistant-bubble-actions voice-assistant-interactive">
-              {isTourRunning ? (
-                <button
-                  type="button"
-                  className="voice-assistant-bubble-btn"
-                  onClick={stopTour}
-                >
-                  Stop Tour
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="voice-assistant-bubble-btn"
-                  onClick={() => {
-                    runTour(savedName || "there");
-                  }}
-                >
-                  Replay Tour
-                </button>
-              )}
-              <button
-                type="button"
-                className="voice-assistant-bubble-btn voice-assistant-bubble-link"
-                onClick={() => {
-                  stopTour();
-                  setName(savedName);
-                  setIsOpen(true);
-                }}
-              >
-                Change Name
+            <div className="voice-assistant-actions">
+              <button type="submit" className="voice-assistant-btn voice-assistant-btn-primary">
+                Start Tour
+              </button>
+              <button type="button" className="voice-assistant-btn voice-assistant-btn-secondary" onClick={closePopup}>
+                Not now
               </button>
             </div>
-          </div>
+          </form>
         </div>
-      )}
-    </>
+      </div>
+    );
+  }
+
+  let primaryAction;
+  if (isTourRunning) {
+    primaryAction = { label: "Stop Tour", onClick: stopTour };
+  } else if (savedName) {
+    primaryAction = { label: "Replay Tour", onClick: () => runTour(savedName) };
+  } else {
+    primaryAction = { label: "Take the tour", onClick: openPopup };
+  }
+
+  return (
+    <div
+      className={`voice-assistant-bubble-container ${isDragging ? "voice-assistant-bubble-container-dragging" : ""}`}
+      style={floatingStyle}
+      ref={bubbleRef}
+    >
+      <div className="voice-assistant-bubble">
+        <div
+          className="voice-assistant-drag-handle"
+          onPointerDown={onDragStart}
+          onKeyDown={onDragHandleKeyDown}
+          role="button"
+          tabIndex={0}
+          aria-label="Move assistant widget: drag it, or use the arrow keys"
+        >
+          <p className="voice-assistant-bubble-text">{getPersonalGreeting(savedName)}</p>
+          <p className="voice-assistant-drag-label" aria-hidden="true">
+            Drag
+          </p>
+        </div>
+
+        <div className="voice-assistant-bubble-rings voice-assistant-interactive" onPointerDown={onDragStart}>
+          <NeonOrb size="tiny" state={assistantState} />
+        </div>
+
+        <div className="voice-assistant-bubble-actions voice-assistant-interactive">
+          <button type="button" className="voice-assistant-bubble-btn" onClick={primaryAction.onClick}>
+            {primaryAction.label}
+          </button>
+          {savedName ? (
+            <button type="button" className="voice-assistant-bubble-btn voice-assistant-bubble-link" onClick={openPopup}>
+              Change Name
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 };
 
